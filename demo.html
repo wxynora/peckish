@@ -1,0 +1,54 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>peckish 小冰箱 · demo</title>
+<style>
+*{box-sizing:border-box;margin:0}
+body{min-height:100vh;display:flex;gap:28px;justify-content:center;align-items:flex-start;padding:24px;background:#f6eefb;color:#7a4a68;font:15px/1.6 "PingFang SC","Microsoft YaHei",sans-serif}
+#fridge{width:min(390px,100%);height:min(844px,calc(100vh - 48px));min-height:600px;border-radius:28px;overflow:hidden;box-shadow:0 10px 40px rgba(150,90,140,.25);flex:none}
+aside{width:380px;display:flex;flex-direction:column;gap:16px}
+.box{background:#fff;border-radius:16px;padding:16px 18px}
+h2{font-size:15px;color:#d9608c;margin-bottom:8px}
+pre{white-space:pre-wrap;overflow-wrap:anywhere;font:12.5px/1.6 ui-monospace,Menlo,monospace;background:#fbf4f8;border-radius:10px;padding:10px 12px;max-height:190px;overflow:auto}
+.say{background:#fbf4f8;border-radius:4px 14px 14px;padding:9px 13px;display:inline-block}
+.btns{display:flex;flex-wrap:wrap;gap:8px}.btns button{font:inherit;font-size:13.5px;border:0;border-radius:10px;padding:7px 12px;background:#ffe3ed;color:#b5557e;cursor:pointer}
+@media(max-width:860px){body{display:block;padding:0}#fridge{width:100%;height:100vh;height:100dvh;border-radius:0}aside{width:auto;padding:16px}}
+</style>
+</head>
+<body>
+<div id="fridge"></div>
+<aside>
+  <div class="box"><h2>聊天里的卡片</h2><div id="chat"></div></div>
+  <div class="box"><h2>注入给 AI 的文字（跟着冰箱变）</h2><pre id="card"></pre></div>
+  <div class="box"><h2>AI 来动手</h2><div class="btns">
+    <button data-a='{"do":"add","name":"草莓牛奶","count":2}'>放两盒草莓牛奶</button><button data-a='{"do":"eat","name":"番茄"}'>吃一个番茄</button><button data-a='{"do":"show","name":"带鱼"}'>拿起带鱼</button><button data-a='{"do":"open","where":"freezer"}'>打开冷冻</button><button data-a='{"do":"close"}'>关门</button></div></div>
+  <div class="box"><h2>变动记录</h2><pre id="log"></pre></div>
+</aside>
+<script src="dist/peckish.js"></script>
+<script>
+const $ = id => document.getElementById(id), log = (k, v) => { $('log').textContent = k + ' ' + JSON.stringify(v) + '\n' + $('log').textContent }
+const day = n => Date.now() + n * 864e5
+
+const fridge = Peckish.mount($('fridge'), {
+  storage: false,                       // demo 不存，刷新就回到原样；正式用时去掉这行，或者接 backend
+  items: [
+    { name: '牛奶', expires: day(5) }, { name: '番茄酱', expires: day(60) }, { name: '汽水', count: 2, expires: day(80) }, { name: '橙汁', expires: day(6) },
+    { name: '鸡蛋', count: 6, expires: day(16) }, { name: '豆腐', expires: day(3) }, { name: '草莓', expires: day(1.4) }, { name: '小蛋糕', expires: day(2) }, { name: '布丁', expires: day(3) },
+    { name: '番茄', count: 3, expires: day(4) }, { name: '羊肉', expires: day(2.2) }, { name: '橘子' }, { name: '娃娃菜' }, { name: '胡萝卜', count: 3 }, { name: '西葫芦' }, { name: '带鱼' }, { name: '饺子' }, { name: '雪糕' },
+  ],
+  remind: { days: 2, time: 600 }, onReminder: r => r && log('下次提醒', { at: new Date(r.at).toLocaleString(), title: r.title, text: r.text }),
+  ai: { editable: true },               // 在「设置」里填自己的识图模型；不填就用自带的 OCR 认包装上的字
+  onChange: e => log(e.type, e.detail), onCard: text => { $('card').textContent = text },
+})
+
+fridge.ready.then(() => {
+  const reply = '晚上想吃点甜的吗？\n[fridge:今天吃了冰箱里的啥？]', { text, asks } = Peckish.splitAsk(reply)
+  const p = document.createElement('div'); p.className = 'say'; p.textContent = text; $('chat').append(p)
+  for (const ask of asks) Peckish.mountAsk($('chat'), { text: ask, fridge, onDone: (eaten, said) => log('卡片', said) })
+})
+document.querySelectorAll('[data-a]').forEach(b => b.onclick = async () => log('act', await fridge.act(JSON.parse(b.dataset.a))))
+</script>
+</body>
+</html>

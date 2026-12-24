@@ -136,42 +136,74 @@ export function createBook(t) {
     if (o.gain) say(`<b>+${o.gain}</b>${o.saved ? '救下来啦！' : '按时吃掉，真棒'}`); else if (o.back) say(`<b>-${o.back}</b>撤销，分先退回去`); dot(); t.save();
     if (o.gain || o.back || o.unlocked.length) t.send({ type: 'game', points: G.pts, change: o.gain - o.back, rescued: o.saved, unlocked: o.unlocked.map(k => ({ id: k, name: ONE[k].name })) }); if (o.unlocked.length) { const idle = !queue.length && !got.classList.contains('on'); queue.push(...o.unlocked); if (idle) setTimeout(next, 900); }
   }
-  /* 收集本：一本真的能翻的手帐。第 0 页是封面，翻开后左 2i-1 右 2i；翻的那张竖着切成几条，一条比一条多转一点，纸就弯了 */
-  const N = 7, vis = LIST.filter(x => !x.step), hide = LIST.filter(x => x.step), cutUp = l => l.length ? [l.slice(0, 6), ...cutUp(l.slice(6))] : [], SIX = [...cutUp(vis), hide], LAST = Math.ceil((SIX.length + 1) / 2), ease = p => p < .5 ? 4 * p * p * p : 1 - (2 - 2 * p) ** 3 / 2;
-  const bk = el(`<div id="bk"><div class="stand"><div class="vol"><div class="base"></div><div class="tabs"></div><div class="pg l"></div><div class="pg r"></div><div class="leaf"></div><div class="rings">${RING.repeat(4)}</div></div></div><nav><button data-f="-1" aria-label="往前翻">‹</button><p></p><button data-f="1" aria-label="往后翻">›</button></nav><button class="shut" aria-label="收起来">${I('<path d="M14 14 34 34M34 14 14 34" stroke="#ff5f95" stroke-width="6"/>')}</button></div>`), vol = bk.querySelector('.vol'), PL = bk.querySelector('.l'), PR = bk.querySelector('.r'), leaf = bk.querySelector('.leaf');
+  /* 收集本：一本真的能翻的手帐。第 0 页是封面，翻开后左 2i-1 右 2i。
+     封面是硬壳，整块绕书脊转，翻过去就是左边的底板；里面的纸竖着切成几条，一条比一条多转一点，纸就弯了。
+     翻的时候只动 transform 和 opacity，不让手机重画整页 */
+  const N = 5, vis = LIST.filter(x => !x.step), hide = LIST.filter(x => x.step), cutUp = l => l.length ? [l.slice(0, 6), ...cutUp(l.slice(6))] : [], SIX = [...cutUp(vis), hide], LAST = Math.ceil((SIX.length + 1) / 2), ease = p => p < .5 ? 4 * p * p * p : 1 - (2 - 2 * p) ** 3 / 2;
+  const bk = el(`<div id="bk"><div class="stand"><div class="vol"><div class="shade"></div><div class="base"></div><div class="tabs"></div><div class="pg l"></div><div class="pg r"></div><div class="dim l"></div><div class="dim r"></div><div class="leaf"></div><div class="rings">${RING.repeat(4)}</div></div></div><nav><button data-f="-1" aria-label="往前翻">‹</button><p></p><button data-f="1" aria-label="往后翻">›</button></nav><button class="shut" aria-label="收起来">${I('<path d="M14 14 34 34M34 14 14 34" stroke="#ff5f95" stroke-width="6"/>')}</button></div>`), vol = bk.querySelector('.vol'), PL = bk.querySelector('.l'), PR = bk.querySelector('.r'), leaf = bk.querySelector('.leaf'), [DL, DR] = bk.querySelectorAll('.dim'), shade = bk.querySelector('.shade'), rings = bk.querySelector('.rings');
   app.insertBefore(bk, bar); let at = 0, turn = null, raf = 0, drag = null, mute = 0;
+  /* 贴纸先画成小图（连影子和没解锁的剪影），一页十几张矢量图和滤镜在手机上翻起来会卡 */
+  const pics = new Map(), pic = (id, no) => { const u = pics.get(id + (no ? '?' : '')); return u ? `<img src="${u}" alt="" decoding="sync" draggable="false">` : ART[id]; };
+  async function bake() {
+    for (const { id } of LIST) {
+      const im = await svgImage(ART[id]).catch(() => null); if (!im) continue;
+      for (const no of [0, 1]) { const c = document.createElement('canvas'); c.width = c.height = 192; const x = c.getContext('2d'); if (!no) { x.shadowColor = 'rgba(110,60,80,.36)'; x.shadowBlur = 6; x.shadowOffsetY = 7; } x.drawImage(im, 10, 10, 172, 172); if (no) { x.globalCompositeOperation = 'source-in'; x.fillStyle = '#f8d1e3'; x.fillRect(0, 0, 192, 192); } const b = await new Promise(r => c.toBlob(r)); if (dead) return; if (b) pics.set(id + (no ? '?' : ''), URL.createObjectURL(b)); }
+    }
+  }
+  let dead = false;
   const tabs = bk.querySelector('.tabs'), side = k => (k % 2 ? 'lp' : 'rp') + (k === 0 ? ' cov' : ` t${k % 7}`), kinds = ['pola', 'stamp', 'slip'];
-  const slot = (x, n, k) => { const G = g(), has = G.got.includes(x.id), out = live.has(x.id), st = x.step?.(G); return `<button data-k="${x.id}" class="${kinds[(n + (n >> 1) + k) % 3]} ${has ? out ? 'out' : 'has' : 'no'}${G.fresh.includes(x.id) ? ' new' : ''}" style="--r:${[-1.6, 1.3, .9, -1.2, -.8, 1.7][(n + k) % 6]}deg"><i>${ART[x.id]}${has ? '' : '<b>?</b>'}</i><span>${has || !x.step ? x.name : '秘密'}</span><small>${has ? out ? '在冰箱上' : '贴上去' : x.step ? `${Math.min(st[0], st[1])} / ${st[1]}` : `${x.at} 分`}</small></button>`; };
+  const slot = (x, n, k) => { const G = g(), has = G.got.includes(x.id), out = live.has(x.id), st = x.step?.(G); return `<button data-k="${x.id}" class="${kinds[(n + (n >> 1) + k) % 3]} ${has ? out ? 'out' : 'has' : 'no'}${G.fresh.includes(x.id) ? ' new' : ''}" style="--r:${[-1.6, 1.3, .9, -1.2, -.8, 1.7][(n + k) % 6]}deg"><i>${pic(x.id, !has)}${has ? '' : '<b>?</b>'}</i><span>${has || !x.step ? x.name : '秘密'}</span><small>${has ? out ? '在冰箱上' : '贴上去' : x.step ? `${Math.min(st[0], st[1])} / ${st[1]}` : `${x.at} 分`}</small></button>`; };
   function face(k) {
     const G = g(), now = new Date(); if (k === 0) return `<div class="cover">${cover(t.color())}</div>`;
     if (k > SIX.length + 1) return `<div class="end">${FLOWER}<i>${ART.bear}</i><p>翻到底啦<br>要好好吃饭哦</p></div>`;
     if (k === 1) {
       const nx = vis.find(x => x.at && !G.got.includes(x.id)), base = Math.max(0, ...vis.filter(x => x.at && x.at <= G.pts).map(x => x.at)), n = LIST.filter(x => G.got.includes(x.id)).length;
-      return `<div class="day"><b>${now.getMonth() + 1}.${now.getDate()}</b>${'日一二三四五六'.split('').map((d, i) => `<u${i === now.getDay() ? ' class="on"' : ''}>${d}</u>`).join('')}</div><div class="sum">${CLIP}<small>POINTS</small><b>${G.pts}</b><em>已收集 ${n} / ${LIST.length}</em></div>${nx ? `<div class="next"><span class="tape"></span><div class="nx">${ART[nx.id]}</div><div><small>NEXT</small><p>${nx.name}</p><p>还差 <em>${Math.max(1, nx.at - G.pts)}</em> 分</p></div><u><i style="width:${Math.max(6, Math.min(100, (G.pts - base) / (nx.at - base) * 100))}%"></i></u></div>` : `<div class="next all"><span class="tape"></span><div class="nx">${ART.crown}</div><p>全部集齐啦！</p></div>`}<ul><li>到期前吃掉<em>+2</em></li><li>最后两天救下<em>+5</em></li><li>当天买当天吃<em>+1</em></li></ul>${FLOWER}`;
+      return `<div class="day"><b>${now.getMonth() + 1}.${now.getDate()}</b>${'日一二三四五六'.split('').map((d, i) => `<u${i === now.getDay() ? ' class="on"' : ''}>${d}</u>`).join('')}</div><div class="sum">${CLIP}<small>POINTS</small><b>${G.pts}</b><em>已收集 ${n} / ${LIST.length}</em></div>${nx ? `<div class="next"><span class="tape"></span><div class="nx">${pic(nx.id, 1)}</div><div><small>NEXT</small><p>${nx.name}</p><p>还差 <em>${Math.max(1, nx.at - G.pts)}</em> 分</p></div><u><i style="width:${Math.max(6, Math.min(100, (G.pts - base) / (nx.at - base) * 100))}%"></i></u></div>` : `<div class="next all"><span class="tape"></span><div class="nx">${ART.crown}</div><p>全部集齐啦！</p></div>`}<ul><li>到期前吃掉<em>+2</em></li><li>最后两天救下<em>+5</em></li><li>当天买当天吃<em>+1</em></li></ul>${FLOWER}`;
     }
     const l = SIX[k - 2]; return `<h3><span>${k === 2 ? '一开始就有' : l === hide ? '悄悄藏着的' : `第${'一二三四五六七八九'[k - 3]}批小伙伴`}</span><small>${l.filter(x => G.got.includes(x.id)).length}/${l.length}</small></h3><div class="six">${l.map((x, n) => slot(x, n, k)).join('')}</div>`;
   }
-  const page = (box, k) => { const no = k < 0 || k > 2 * LAST; box.innerHTML = no ? '' : face(k); box.className = `pg ${box === PL ? 'l' : 'r'} ${no ? 'none' : side(k)}`; };
+  const fill = (n, h) => { if (n.h !== h) { n.h = h; n.innerHTML = h; } };        // 一样的就不重搭
+  const page = (box, k) => { const no = k < 0 || k > 2 * LAST; fill(box, no ? '' : face(k)); const c = `pg ${box === PL ? 'l' : 'r'} ${no ? 'none' : side(k)}`; if (box.className !== c) box.className = c; };
+  /* p：封面翻开了多少，0 合着 1 摊开 */
+  function spread(p) {
+    vol.style.transform = `translateX(${((p - 1) * 25).toFixed(3)}%) rotateX(10deg) rotateZ(${((1 - p) * -3).toFixed(3)}deg)`;
+    shade.style.transform = `scaleX(${(.52 + .48 * Math.max(0, -Math.cos(Math.PI * p))).toFixed(4)})`; rings.style.opacity = Math.max(0, p * 8 - 7); tabs.style.opacity = Math.max(0, p * 3 - 2);
+  }
+  const paper = F => `<div class="f">${F}<b></b></div>`;
+  /* 硬封面：正面是整块壳，背面是书的左半边（底板加第 1 页），所以翻到底和摊开的样子一模一样 */
+  function hard() { const h = `<div class="strip hard">${paper(`<div class="lid"></div><div class="pg rp cov">${face(0)}</div>`)}<div class="b"><div class="half"><div class="base"></div></div><div class="pg l ${side(1)}">${face(1)}</div><b></b></div></div>`; fill(leaf, h); return [leaf.firstChild]; }
+  function soft(a) {
+    const F = face(2 * a), B = face(2 * a + 1), one = k => k === N ? '' : `<div class="strip">${paper(`<div class="pg ${side(2 * a)}" style="--k:${k}">${F}</div>`)}<div class="b"><div class="pg ${side(2 * a + 1)}" style="--k:${N - 1 - k}">${B}</div><b></b></div>${one(k + 1)}</div>`;
+    fill(leaf, one(0)); return [...leaf.querySelectorAll('.strip')];
+  }
   function still() {
-    leaf.innerHTML = ''; turn = null; const G = g(); G.now = Date.now(); page(PL, 2 * at - 1); page(PR, 2 * at); vol.style.setProperty('--open', at ? 1 : 0); bk.querySelector('nav p').textContent = at ? `${at} / ${LAST}` : '点一下翻开'; bk.querySelector('[data-f="-1"]').disabled = !at; bk.querySelector('[data-f="1"]').disabled = at === LAST;
-    tabs.innerHTML = Array.from({ length: LAST }, (_, i) => `<button data-t="${i + 1}" class="${i < at ? 'tl' : 'tr'}${i + 1 === at ? ' on' : ''}" style="top:${8 + i * 14}%" aria-label="第 ${i + 1} 页">${[STICKERS.heart, STICKERS.star, STICKERS.cherry, STICKERS.bow, STICKERS.chick, STICKERS.bunny][i % 6]}</button>`).join('');
+    turn = null; const G = g(); G.now = Date.now(); page(PL, 2 * at - 1); page(PR, at ? 2 * at : 2); vol.classList.toggle('half', !at); spread(at ? 1 : 0); DL.style.opacity = DR.style.opacity = 0; bk.querySelector('nav p').textContent = at ? `${at} / ${LAST}` : '点一下翻开'; bk.querySelector('[data-f="-1"]').disabled = !at; bk.querySelector('[data-f="1"]').disabled = at === LAST;
+    if (at) fill(leaf, ''); else hard()[0].style.transform = 'rotateY(0deg)';
+    fill(tabs, Array.from({ length: LAST }, (_, i) => `<button data-t="${i + 1}" class="${i < at ? 'tl' : 'tr'}${i + 1 === at ? ' on' : ''}" style="top:${8 + i * 14}%" aria-label="第 ${i + 1} 页">${[STICKERS.heart, STICKERS.star, STICKERS.cherry, STICKERS.bow, STICKERS.chick, STICKERS.bunny][i % 6]}</button>`).join(''));
     for (const k of [2 * at - 1, 2 * at]) if (SIX[k - 2]) G.fresh = G.fresh.filter(q => !SIX[k - 2].some(x => x.id === q)); delete G.now; dot();
   }
   /* 摆好要翻的那张：a 是翻之前在左边的那一摊 */
   function lift(dir) {
-    if (turn || at + dir < 0 || at + dir > LAST) return false; const a = dir > 0 ? at : at - 1, G = g(); G.now = Date.now(); page(PL, 2 * a - 1); page(PR, 2 * a + 2); const F = face(2 * a), B = face(2 * a + 1); delete G.now; let into = leaf; leaf.innerHTML = '';
-    const strips = []; for (let k = 0; k < N; k++) { const d = el(`<div class="strip"><div class="f"><div class="pg ${side(2 * a)}" style="left:${-k * 100}%">${F}</div><b></b></div><div class="b"><div class="pg ${side(2 * a + 1)}" style="left:${-(N - 1 - k) * 100}%">${B}</div><b></b></div></div>`); into.append(d); into = d; strips.push(d); }
-    turn = { a, dir, strips, p: dir > 0 ? 0 : 1 }; bend(turn.p); return true;
+    if (turn || at + dir < 0 || at + dir > LAST) return false; const a = dir > 0 ? at : at - 1, G = g(); G.now = Date.now();
+    const strips = a ? soft(a) : hard(); turn = { a, dir, strips, p: dir > 0 ? 0 : 1 }; bend(turn.p); page(PL, 2 * a - 1); page(PR, 2 * a + 2); vol.classList.toggle('half', !a); delete G.now; return true;
   }
   function bend(p) {
-    turn.p = p = Math.min(1, Math.max(0, p)); let was = 0; const s = Math.sin(Math.PI * p), up = turn.dir > 0 ? 1 : -1;
-    turn.strips.forEach((d, k) => { const w = 180 * Math.min(1, Math.max(0, p + up * .3 * s * (k / (N - 1) - .45))); d.style.transform = `rotateY(${was - w}deg)`; const dark = .3 * Math.sin(w * Math.PI / 180) ** 2; d.children[0].lastChild.style.opacity = d.children[1].lastChild.style.opacity = dark; was = w; });
-    if (!turn.a) vol.style.setProperty('--open', p); PL.style.setProperty('--sh', p > .5 ? s * .4 : 0); PR.style.setProperty('--sh', p < .5 ? s * .4 : 0);
+    turn.p = p = Math.min(1, Math.max(0, p)); let was = 0; const s = Math.sin(Math.PI * p), up = turn.dir > 0 ? 1 : -1, one = turn.strips.length < 2;
+    turn.strips.forEach((d, k) => { const w = 180 * Math.min(1, Math.max(0, p + (one ? 0 : up * .3 * s * (k / (N - 1) - .45)))); d.style.transform = `rotateY(${was - w}deg)`; const dark = (one ? .16 : .3) * Math.sin(w * Math.PI / 180) ** 2; d.children[0].lastChild.style.opacity = d.children[1].lastChild.style.opacity = dark; was = w; });
+    if (!turn.a) spread(p); DL.style.opacity = turn.a && p > .5 ? s * .2 : 0; DR.style.opacity = p < .5 ? s * .2 : 0;
   }
-  function glide(to, ms, then) { cancelAnimationFrame(raf); const from = turn.p, t0 = performance.now(), dur = ms * Math.max(.35, Math.abs(to - from)), e = from === 0 || from === 1 ? ease : x => 1 - (1 - x) ** 2; const run = () => { const x = Math.min(1, Math.max(0, (performance.now() - t0) / dur)); bend(from + (to - from) * e(x)); if (x < 1) return raf = requestAnimationFrame(run); at = turn.a + (to ? 1 : 0); PL.style.setProperty('--sh', 0); PR.style.setProperty('--sh', 0); still(); then?.(); }; raf = requestAnimationFrame(run); }
+  const soon = f => { raf = requestAnimationFrame(() => { raf = requestAnimationFrame(f); }); };
+  function glide(to, ms, then) {
+    cancelAnimationFrame(raf); const from = turn.p, rest = from === 0 || from === 1, dur = ms * Math.max(.35, Math.abs(to - from)), e = rest ? ease : x => 1 - (1 - x) ** 2; let t0 = 0;
+    const run = () => {
+      const now = performance.now(), x = Math.min(1, Math.max(0, (now - (t0 ||= now)) / dur)); bend(from + (to - from) * e(x)); if (x < 1) return raf = requestAnimationFrame(run);
+      at = turn.a + (to ? 1 : 0); const G = g(); G.now = Date.now(); page(PL, 2 * at - 1); if (at) page(PR, 2 * at); delete G.now; soon(() => { still(); then?.(); });        // 底下的页先画好，再撤掉翻过来的这张
+    };
+    rest ? soon(run) : raf = requestAnimationFrame(run);        // 新搭的纸先画一遍再动，不然头几帧会掉
+  }
   const flip = (dir, ms = 760, then) => { if (!lift(dir)) return false; t.send({ type: 'haptic' }); glide(dir > 0 ? 1 : 0, ms, then); return true; };
   function open(id) {
-    const G = g(), k = id || G.fresh[0], page = SIX.findIndex(l => l.some(x => x.id === k)) + 2, to = k && page > 1 ? Math.ceil(page / 2) : 1; t.close(); cancelAnimationFrame(raf); vol.style.setProperty('--cv', t.color()); vol.style.setProperty('--ink', INK[t.color()]); at = 0; still(); bk.classList.add('on');
+    const G = g(), k = id || G.fresh[0], page = SIX.findIndex(l => l.some(x => x.id === k)) + 2, to = k && page > 1 ? Math.ceil(page / 2) : 1; t.close(); cancelAnimationFrame(raf); vol.style.setProperty('--cv', t.color()); vol.style.setProperty('--ink', INK[t.color()]); at = 0; leaf.h = null; still(); bk.classList.add('on');
     setTimeout(() => leaf2(to), 420);
   }
   /* 一张接一张翻到第几摊 */
@@ -189,7 +221,7 @@ export function createBook(t) {
   };
   btn.onclick = () => { t.idle(); pick(null); open(); };
   return {
-    async start(s) { S = s; for (const p of on ? g().put : START) await stick(p); dot(); }, data(d) { if (!d.items.length && !d.logs.length && Object.keys(g().seen || {}).length) return;        /* 刚打开还没读到东西，不是都没了 */ last = d; clearTimeout(wait); wait = setTimeout(check, 350); },
-    tap: pick, moved() { save(); }, open, get points() { return g().pts; }, get on() { return bk.classList.contains('on') || got.classList.contains('on') || bar.classList.contains('on'); }, back() { if (got.classList.contains('on')) shut(); else if (bk.classList.contains('on')) fold(); else if (bar.classList.contains('on')) pick(null); else return false; return true; }, nodes: [got, bar, bk], stop() { cancelAnimationFrame(raf); clearTimeout(wait); clearTimeout(tm); },
+    async start(s) { S = s; for (const p of on ? g().put : START) await stick(p); dot(); if (on) bake(); }, data(d) { if (!d.items.length && !d.logs.length && Object.keys(g().seen || {}).length) return;        /* 刚打开还没读到东西，不是都没了 */ last = d; clearTimeout(wait); wait = setTimeout(check, 350); },
+    tap: pick, moved() { save(); }, open, get points() { return g().pts; }, get on() { return bk.classList.contains('on') || got.classList.contains('on') || bar.classList.contains('on'); }, back() { if (got.classList.contains('on')) shut(); else if (bk.classList.contains('on')) fold(); else if (bar.classList.contains('on')) pick(null); else return false; return true; }, nodes: [got, bar, bk], stop() { dead = true; pics.forEach(u => URL.revokeObjectURL(u)); cancelAnimationFrame(raf); clearTimeout(wait); clearTimeout(tm); },
   };
 }

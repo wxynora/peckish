@@ -53,7 +53,7 @@ export function mount(el, config = {}) {
   }
   const act = { // 画面那边喊过来的
     ready() { say('onReady', api); tellCard(); remindNow(); }, fail: m => { fail(new Error(m.why)); if (!gone) root.querySelector('#toast').textContent = '冰箱没打开，刷新再试试', root.querySelector('#toast').classList.add('on'); done?.(new Error(m.why)); }, layer: m => say('onLayer', m.on), hold: m => say('onHold', pub().find(i => i.id === m.id) || null),
-    haptic: () => c.haptic ? say('haptic') : c.haptic !== false && navigator.vibrate?.(12), prefs: m => store.saveLayout(m.data), camera: () => { shoot().catch(fail); },
+    haptic: () => c.haptic ? say('haptic') : c.haptic !== false && navigator.vibrate?.(12), prefs: m => store.saveLayout(m.data), game: ({ type, ...m }) => say('onPoints', m), camera: () => { shoot().catch(fail); },
     add: m => { store.add({ id: m.id, name: m.name, count: m.count, exp: m.exp, key: m.key, st: m.st, est: m.est, from: m.from }); }, edit: m => { store.edit(m.id, { name: m.name, count: m.count, exp: m.exp, key: m.key, st: m.st, est: m.est, from: m.from }); },
     eat: m => { store.eat(m.amounts); push(); }, toss: m => { store.toss(m.id); push(); }, undo: () => { store.undo(); push(); },
     remind: m => { remind = { ...remind, on: m.on, days: m.days, time: m.time }; say('onRemindChange', { on: m.on, days: m.days, time: m.time }); remindNow(); }, try: () => say('onRemindTest', nextReminder(pub(), remind)), allow: async () => { const r = await c.allowReminder?.(); if (r !== undefined) { remind.allowed = !!r; page?.remind(remind); } },
@@ -74,6 +74,8 @@ export function mount(el, config = {}) {
     edit(id, d) { const o = store.items.find(i => i.id === id); if (!o) return Promise.resolve(false); const n = inward({ ...outward(o), ...(d.name && !d.kind ? { kind: undefined } : {}), ...(d.expires !== undefined ? { estimated: false } : {}), ...d, id }); page?.forget(id); const p = store.edit(id, n); push(); return p; },
     eat(id, count = 1) { const p = store.eat(typeof id === 'object' ? id : { [id]: count }); push(); return p; }, toss(id) { const p = store.toss(id); push(); return p; }, undo() { const p = store.undo(); push(); return p; },
     hold(id) { page?.hold(id); }, open(where = 'fridge') { page?.go(where); }, close() { page?.go('closed'); }, askMeal() { page?.meal(); }, openForm(d) { d ? draft(d) : page?.form(); }, draft, paint(v) { page?.paint(paintAt(v)); }, tell(t) { page?.tell(String(t)); },
+    /** 按时处理食物攒的分；openMagnets 翻开冰箱贴的本子 */
+    get points() { return page?.points || 0; }, openMagnets() { page?.book(); },
     back() { return page?.back() === true; }, insets, wake() { page?.wake(); }, card, nextReminder: o => nextReminder(pub(), { ...remind, ...o }), setReminder(o) { remind = { ...remind, ...o }; page?.remind(remind); remindNow(); },
     /** 给模型的工具调用用：{do, name, count, …} → {ok, message} */
     async act(a = {}) {
@@ -87,9 +89,9 @@ export function mount(el, config = {}) {
     destroy() { if (gone) return; gone = store.gone = true; clearTimeout(timer); ro.disconnect(); page?.destroy(); box.remove(); },
   };
   store.load().catch(e => { fail(e); store.take({ items: [] }); return 'bad'; }).then(bad => {
-    if (gone) return; const lay = () => { try { return JSON.stringify({ ...JSON.parse(store.layout || '{}'), pack: 2, keep: {}, ...(store.layout ? {} : { paint: paintAt(c.color) }) }); } catch { return '{"pack":2}'; } };
+    if (gone) return; const lay = () => { try { return JSON.stringify({ ...JSON.parse(store.layout || '{}'), pack: 3, keep: {}, ...(store.layout ? {} : { paint: paintAt(c.color) }) }); } catch { return '{"pack":3}'; } };
     page = start(root, { boot: () => ({ prefs: lay(), remind, ai: aiState() }), post: m => { if (gone) return; act[m.type]?.(m); if (m.type === 'ready') done(); } }, {
-      thumb: THUMB, frame: { style: { setProperty() { } } }, title: c.title, paint: paintAt(c.color), show: { camera: !!(c.recognize || c.ai || ocrOn), remind: !!(c.remind || c.ai?.editable), ...c.buttons }, can: { try: !!c.onRemindTest, guess: !!(c.estimate || c.ai), ai: !!c.ai?.editable, remind: !!c.remind, ocr: ocrOn }, guess: !!(c.estimate || c.ai?.ask || c.ai?.url), aiNote: c.saveAi ? '' : '密钥存在这台设备的浏览器里，别人的电脑上不要填。', model: k => load(base, k), font: () => Promise.race([font(base), new Promise(r => setTimeout(r, 6000))]),
+      thumb: THUMB, frame: { style: { setProperty() { } } }, title: c.title, paint: paintAt(c.color), game: c.magnets !== false, show: { camera: !!(c.recognize || c.ai || ocrOn), remind: !!(c.remind || c.ai?.editable), ...c.buttons }, can: { try: !!c.onRemindTest, guess: !!(c.estimate || c.ai), ai: !!c.ai?.editable, remind: !!c.remind, ocr: ocrOn }, guess: !!(c.estimate || c.ai?.ask || c.ai?.url), aiNote: c.saveAi ? '' : '密钥存在这台设备的浏览器里，别人的电脑上不要填。', model: k => load(base, k), font: () => Promise.race([font(base), new Promise(r => setTimeout(r, 6000))]),
     }); push(); page.remind(remind); if (bad) page.tell('没读到冰箱里的东西，稍后再试');
   }).catch(e => { fail(e); done(e); });
   return api;

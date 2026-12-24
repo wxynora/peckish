@@ -283,8 +283,11 @@ export async function createScene(canvas, model, hooks) {
     const g = new THREE.PlaneGeometry(1, 1, 10, 10), t = new THREE.CanvasTexture(d.canvas); t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 4;
     const m = new THREE.Mesh(g, new THREE.MeshBasicMaterial({ map: t, transparent: true, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -2 }));
     const s = { ...d, m, k: 1, lift: 0, t, base: [] }; for (let i = 0; i < g.attributes.position.count; i++) s.base.push(g.attributes.position.getX(i), g.attributes.position.getY(i));
-    m.userData.sticker = s; m.renderOrder = 5 + stickers.length; stickers.push(s); doorG[s.door].add(m); wrap(s); return s;
+    m.userData.sticker = s; m.renderOrder = stickers.length ? stickers.at(-1).m.renderOrder + 1e-3 : 5; stickers.push(s); doorG[s.door].add(m); wrap(s); return s;
   }
+
+  function removeSticker(s) { const i = stickers.indexOf(s); if (i < 0) return; stickers.splice(i, 1); s.m.removeFromParent(); s.t.dispose(); s.m.material.dispose(); s.m.geometry.dispose(); wake(); }
+  function restick(s) { const f = FACE[s.door], r = .5 * s.w; s.x = clamp(s.x, -.72 + r, .72 - r); s.y = clamp(s.y, f.y0 + r * .9, f.y1 - r * .9); wrap(s); wake(); }
 
   /* ---------- 拖放高亮 ---------- */
   const glow = new THREE.Mesh(plane, new THREE.MeshBasicMaterial({ map: glowTexture(), transparent: true, depthWrite: false, depthTest: false, opacity: 0 })); glow.renderOrder = 6;
@@ -334,12 +337,12 @@ export async function createScene(canvas, model, hooks) {
   const up = e => {
     if (!P || e.pointerId !== P.id) return; const p = P, h = p.hit; P = null; wake();
     if (dragIt) return drop();
-    if (h?.sticker && p.moved) { h.sticker.up = false; return; }
+    if (h?.sticker && p.moved) { h.sticker.up = false; hooks.stuck?.(h.sticker); return; }
     if (h?.joint && p.moved) {
       const j = J[h.joint]; j.drag = false; const on = j.a + j.v * .18 > MAX[h.joint] * (p.a0 > MAX[h.joint] * .5 ? .72 : .28);
       open(h.joint, on); view = h.joint === 'drawer' ? (on ? 'drawer' : 'main') : on ? (h.joint === 'main' ? 'main' : 'freezer') : isOpen('main') ? 'main' : isOpen('freezer') ? 'freezer' : 'closed'; changed(); return;
     }
-    if (p.moved || e.type === 'pointercancel') return;
+    if (p.moved || e.type === 'pointercancel') return; hooks.sticker?.(h?.sticker || null);
     if (h?.held) { if (!held || held.bite || held.toss) return; if (show.t < FREEZE) return freeze(); aim(e); held.o.updateMatrixWorld(true); if (!ray.intersectObject(held.proxy).length) putBack(); return; }
     if (h?.item) return hold(h.item.id);
     if (h?.sticker) { h.sticker.wig = 1; return; }
@@ -470,7 +473,7 @@ export async function createScene(canvas, model, hooks) {
   const sized = new ResizeObserver(() => { const r = canvas.getBoundingClientRect(); if (Math.abs(r.width - W) > .5 || Math.abs(r.height - H) > .5) resize(); }); sized.observe(canvas); resize(); canvas.addEventListener('webglcontextrestored', () => { if (show) show.stale = true; wake(); });
   return {
     destroy() { gone = true; cancelAnimationFrame(raf); sized.disconnect(); renderer.dispose(); renderer.forceContextLoss(); },
-    drawThumbs, setItems, rezone, go, open, hold, putBack, nibble, toss, addSticker, wake,
+    drawThumbs, setItems, rezone, go, open, hold, putBack, nibble, toss, addSticker, removeSticker, restick, stickers: () => stickers, wake,
     zoneOf: id => items.get(id)?.zone, canvasInfo: () => renderer.info.render,
     paint(c, t) { shared.tint.value.set(c); shared.trim.value.set(t); wake(); },
     retex(s) { s.t.needsUpdate = true; wake(); },

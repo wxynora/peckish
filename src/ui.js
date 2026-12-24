@@ -2,7 +2,8 @@ import { createScene } from './scene.js';
 import { FOOD, CATS, guess } from './foods.js';
 import { shelf, opens } from './shelf.js';
 import { english, SLOGAN } from './en.js';
-import { STICKERS, ICON, svgImage } from './art.js';
+import { STICKERS, ICON } from './art.js';
+import { createBook, tidyGame } from './stickers.js';
 
 /* 画面和操作都在这里。安卓版（app.js）和网页组件（../web/src）共用这一份：
    root 是装着页面的 document 或 shadow root；host 管存数据，收 post(消息)；opts 见两个入口 */
@@ -44,23 +45,23 @@ function grab() { if (!want || !ready || !S) return; const id = want; if (items.
 /* 新模型出来以前，这些东西借的是谁的样子 */
 const WAS = Object.fromEntries('water_spinach leafy_greens|baby_cabbage cabbage|zucchini cucumber|tangerine orange|durian pork|duck chicken|goose pork|lamb beef|fried_chicken chicken|luncheon sausage can|hairtail fish|cod fish|eel salmon ricebag fish|crayfish shrimp|crabstick crab pork|razor_clam clam|scallop clam|oyster clam|abalone clam|fishball shrimp beef pork|squid fish|milkpowder ricenoodle|soymilk milk|youtiao sauce|shaomai bun|zongzi pork|sandwich toast|onigiri ricebag|pizza frozen|burger bread bun pork|cereal ricebag|guoba chips cookie|pudding milk|jerky beef|mooncake cookie|popcorn chips|water soda juice|coffee soda|milktea milk|beer soda|wine sauce|popsicle ice_cream|tangyuan dumplings|soysauce sauce|oil sauce|honey sauce|jam sauce choco|spice ricenoodle pasta|hotpot noodlecup|pickles sauce|medicine mushroom|petcan can'.split('|').map(r => { const [k, ...o] = r.split(' '); return [k, o]; }));
 function receive(d) {         // App 每次给整份清单，按 id 合并，手里拿着的不会断
-  now = Date.now(); logs = d.logs || []; const old = new Map(items.map(i => [i.id, i]));
+  now = Date.now(); logs = d.logs || []; book.data({ items: d.items.map(i => ({ ...i })), logs }); const old = new Map(items.map(i => [i.id, i]));
   items = d.items.map(known).map(n => { const o = old.get(n.id); return o ? Object.assign(o, n) : place(n); }).sort((a, b) => !a.zone - !b.zone);
   if (first && items.length) { first = false; for (const k in prefs.spots) if (!items.some(i => i.id === k)) delete prefs.spots[k]; for (const k in prefs.keep) if (!items.some(i => i.id === k)) delete prefs.keep[k]; }
-  if (prefs.pack !== 2) { prefs.pack = 2; for (const i of items) { const k = guess(i.name); if (k && !k.startsWith('cat_') && (i.key.startsWith('cat_') || WAS[k]?.includes(i.key))) { i.key = k; send({ type: 'edit', id: i.id, name: i.name, count: i.count, exp: i.exp, key: k }); } } savePrefs(); }        // 补了一批新模型：原来用保鲜盒或别的东西顶替的换成自己的样子，只换这一次
+  if (prefs.pack !== 3 && items.length) { const old = prefs.pack !== 2; prefs.pack = 3; for (const i of items) { const k = guess(i.name); if (k && k !== i.key && (!k.startsWith('cat_') || i.key === 'cat_other') && (i.key.startsWith('cat_') || old && WAS[k]?.includes(i.key))) { i.key = k; send({ type: 'edit', id: i.id, name: i.name, count: i.count, exp: i.exp, key: k }); } } savePrefs(); }        // 补了一批新模型：原来用保鲜盒或别的东西顶替的换成自己的样子，只换这一次
   if (cur && !busy && items.includes(cur)) showTag(cur.id); return sync().then(grab);
 }
-let layer = ''; const layers = () => { const l = $('#app').matches('.holding,.sheeting') || $('#cal').classList.contains('on') || $('#paints').classList.contains('on'); if (l !== layer) { layer = l; send({ type: 'layer', on: l }); } };
+let layer = ''; const layers = () => { const l = $('#app').matches('.holding,.sheeting') || $('#cal').classList.contains('on') || $('#paints').classList.contains('on') || book.on; if (l !== layer) { layer = l; send({ type: 'layer', on: l }); } };
 let ready = false, waiting = null;
 const api = {
   data(d) { if (ready) receive(d); else waiting = d; },
   insets(t, b, k) { const s = frame.style; s.setProperty('--st', t + 'px'); s.setProperty('--sb', b + 'px'); s.setProperty('--ime', k + 'px'); },
-  back() { if ($('#cal').classList.contains('on')) calShut(); else if ($('#paints').classList.contains('on')) $('#paints').classList.remove('on'); else if ($('#app').classList.contains('sheeting')) close(); else if (cur) { if (!busy) S.putBack(); } else return false; return true; },
+  back() { if (book.back()) return true; if ($('#cal').classList.contains('on')) calShut(); else if ($('#paints').classList.contains('on')) $('#paints').classList.remove('on'); else if ($('#app').classList.contains('sheeting')) close(); else if (cur) { if (!busy) S.putBack(); } else return false; return true; },
   tell(t) { toast(t); }, reading(on) { reading = on; $('#busy').classList.toggle('on', on); },
   draft(d) { form(null, d); }, hold(id) { want = id; grab(); }, meal() { if (cur && !busy) S.putBack(); close(); meal(); },
   remind(r) { remind = r; if ($('#sheet').matches('.on.set')) settings(true); }, ask(b) { restoreAsk(b); }, ai(a) { ai = a; const on = $('#sheet').matches('.on.ais'); if (on) aiSheet(true); }, guessed(g) { asked.set(g.name, g); refit?.(g); },
   forget(id) { delete prefs.keep[id]; }, form() { close(); form(); }, go(v) { S?.go(v === 'fridge' ? 'main' : v); }, paint(k) { if (ready) paint(k); }, view: () => S?.state().view, sort: byExp, zone: id => ZN[S?.zoneOf(id)] || '',
-  destroy() { dead = true; clearInterval(tick); clearTimeout(toastT); seen.disconnect(); S?.destroy(); }, wake() { now = Date.now(); if (ready) { drawNote(); S.wake(); } },
+  get points() { return book.points; }, book() { if (ready) book.open(); }, destroy() { dead = true; book.stop(); clearInterval(tick); clearTimeout(toastT); seen.disconnect(); S?.destroy(); }, wake() { now = Date.now(); if (ready) { drawNote(); S.wake(); } },
 };
 let reading = false, remind = { on: true, days: 2, time: 600, allowed: true }, ai = {}, refit = null, tick = 0; const asked = new Map(), seen = new MutationObserver(layers);        // asked：问过 AI 的保质期
 
@@ -211,6 +212,7 @@ root.addEventListener('click', e => { if (onScene && e.detail && e.target.id !==
 $('#b-list').onclick = list; $('#b-add').onclick = () => form(); $('#b-meal').onclick = meal; $('#b-cam').onclick = () => { if (!reading) send({ type: 'camera' }); };
 
 /* ---------- 换颜色 ---------- */
+const book = createBook({ $, el, sheet, close, toast, send, on: opts.game !== false, g: () => prefs.game ??= tidyGame(), save: savePrefs, color: () => (PAINTS[prefs.paint] || PAINTS[0])[1], party: () => burst(26, [HEART, DOT, DOT2, STICKERS.star, STICKERS.heart]), idle: () => sw.classList.remove('on') });
 const sw = $('#paints'); PAINTS.forEach(([n, c, t], k) => { const b = el(`<button aria-label="${n}"><svg viewBox="0 0 30 46"><path d="M7 2H23C27 2 28 5 28 9V41C28 43 27 44 25 44H5C3 44 2 43 2 41V9C2 5 3 2 7 2Z" fill="${c}"/><path d="M2 16H28" stroke="#fff" stroke-width="2"/><path d="M23 7V12M23 21V30" stroke="#fff" stroke-width="2.600" stroke-linecap="round"/></svg><span>${n}</span></button>`); b.onclick = () => paint(k); sw.append(b); });
 function paint(k) { const [, c, t] = PAINTS[k]; S.paint(c, t); [...sw.children].forEach((b, i) => b.classList.toggle('on', i === k)); prefs.paint = k; savePrefs(); }
 $('#b-paint').onclick = () => sw.classList.toggle('on');
@@ -221,19 +223,18 @@ $('#shut').onclick = () => S.go('closed');
 
 if (more) { const n = $('#b-bell'); n.innerHTML = `${ICON.gear}<span>设置</span>`; }
 const boot = host.boot(); if (boot.remind) remind = boot.remind; if (boot.ai) ai = boot.ai; if (boot.top !== undefined) api.insets(boot.top, boot.bottom, 0);
-try { const p = JSON.parse(boot.prefs || '{}'), ob = v => v && typeof v === 'object' && !Array.isArray(v); prefs = { pack: p.pack, paint: PAINTS[p.paint] ? p.paint : opts.paint || 0, spots: ob(p.spots) ? p.spots : {}, keep: ob(p.keep) ? p.keep : {} }; } catch { }
+try { const p = JSON.parse(boot.prefs || '{}'), ob = v => v && typeof v === 'object' && !Array.isArray(v); prefs = { pack: p.pack, paint: PAINTS[p.paint] ? p.paint : opts.paint || 0, spots: ob(p.spots) ? p.spots : {}, keep: ob(p.keep) ? p.keep : {}, game: tidyGame(p.game) }; } catch { }
 $('#title h1').textContent = opts.title || 'peckish'; for (const [k, id] of Object.entries({ list: 'list', camera: 'cam', meal: 'meal', paint: 'paint', remind: 'bell' })) $('#b-' + id).hidden = opts.show?.[k] === false;
 (async () => {
   await (opts.font ? opts.font() : document.fonts.load('30px Mai', '先吃我')).catch(() => { });
   S = await createScene($('#cv'), opts.model, {
-    keep: opts.test, hold: showTag, stage, shot: $('#shot'), spot: $('#spot'), touch: () => { $('#tip').classList.add('off'); sw.classList.remove('on'); }, over: n => { $('#over').textContent = n ? `放到${n}` : ''; $('#over').classList.toggle('on', !!n); }, moved: (id, n, sw) => { keepSpots(); for (const i of items) { const p = prefs.spots[i.id]; if (p) [i.zone, i.x, i.z] = p; } toast(sw.length ? `和${sw.map(q => items.find(i => i.id === q)?.name).join('、')}换了位置` : `放到${n}啦`); },
-    state: s => { $$('#dock [data-v]').forEach(b => b.classList.toggle('on', b.dataset.v === s.view)); $('#shut').classList.toggle('on', s.main || s.freezer); if (s.main || s.freezer) $('#tip').classList.add('off'); },
+    keep: opts.test, hold: showTag, stage, shot: $('#shot'), spot: $('#spot'), touch: () => { $('#tip').classList.add('off'); sw.classList.remove('on'); }, sticker: s => book.tap(s), stuck: () => book.moved(), over: n => { $('#over').textContent = n ? `放到${n}` : ''; $('#over').classList.toggle('on', !!n); }, moved: (id, n, sw) => { keepSpots(); for (const i of items) { const p = prefs.spots[i.id]; if (p) [i.zone, i.x, i.z] = p; } toast(sw.length ? `和${sw.map(q => items.find(i => i.id === q)?.name).join('、')}换了位置` : `放到${n}啦`); },
+    state: s => { if (s.main || s.freezer) book.tap(null); $$('#dock [data-v]').forEach(b => b.classList.toggle('on', b.dataset.v === s.view)); $('#shut').classList.toggle('on', s.main || s.freezer); if (s.main || s.freezer) $('#tip').classList.add('off'); },
   });
-  const put = async (k, door, x, y, w, r) => { const c = document.createElement('canvas'); c.width = c.height = 256; const g = c.getContext('2d'); g.shadowColor = 'rgba(120,70,110,.30)'; g.shadowBlur = 7; g.shadowOffsetY = 4; g.drawImage(await svgImage(STICKERS[k]), 10, 8, 236, 236); S.addSticker({ canvas: c, door, x, y, w, h: w, r, r0: r }); };
   const c = document.createElement('canvas'); c.width = c.height = 320; note = S.addSticker({ canvas: c, door: 'main', x: -.28, y: 1.66, w: .56, h: .56, r: .07, r0: .07 });
-  await put('bow', 'freezer', -.02, 2.70, .42, -.10); await put('chick', 'main', .16, 1.20, .30, .14); await put('heart', 'main', -.52, 1.27, .19, .22); await put('bunny', 'main', -.40, .62, .36, -.10); await put('star', 'main', .44, .72, .26, .20); await put('cherry', 'freezer', -.52, 2.76, .22, .1);
+  await book.start(S);
   if (dead) return S.destroy(); if (opts.thumbs) { opts.thumbs(await S.drawThumbs()); return; }
-  paint(PAINTS[prefs.paint] ? prefs.paint : 0); for (const n of ['#app', '#cal', '#paints']) seen.observe($(n), { attributes: true, attributeFilter: ['class'] });
+  paint(PAINTS[prefs.paint] ? prefs.paint : 0); for (const n of [$('#app'), $('#cal'), $('#paints'), ...book.nodes]) seen.observe(n, { attributes: true, attributeFilter: ['class'] });
   ready = true; if (waiting) await receive(waiting); else await sync(); await warm(); if (dead) return; $('#app').classList.add('ready'); send({ type: 'ready' }); grab();
   tick = setInterval(() => { now = Date.now(); drawNote(); }, 6e4); if (opts.test) { window.__s = S; window.__items = () => items; }
 })().catch(e => { console.error(e); send({ type: 'fail', why: String(e && e.message || e) }); });

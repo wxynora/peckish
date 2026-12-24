@@ -1,5 +1,5 @@
 /* 手绘贴纸和图标，都是 SVG：先描一圈白边当模切边，再画图案 */
-const die = (vb, body, w = 13) => `<svg xmlns="http://www.w3.org/2000/svg" viewBox="${vb}"><g stroke="#fff" stroke-width="${w}" stroke-linejoin="round" stroke-linecap="round" fill="#fff">${body.replace(/ (fill|stroke|stroke-width)="[^"]*"/g, '')}</g>${body}</svg>`;
+export const die = (vb, body, w = 13) => `<svg xmlns="http://www.w3.org/2000/svg" viewBox="${vb}"><g stroke="#fff" stroke-width="${w}" stroke-linejoin="round" stroke-linecap="round" fill="#fff">${body.replace(/ (fill|stroke|stroke-width)="[^"]*"/g, '')}</g>${body}</svg>`;
 const heartP = 'M50 84C20 62 12 46 14 32 16 18 34 12 50 30 66 12 84 18 86 32 88 46 80 62 50 84Z';
 export const STICKERS = {
   bow: die('-10 -4 120 100', `<path d="M44 52 30 90 42 84 52 92 54 54Z" fill="#ff9fc0"/><path d="M56 52 70 90 58 84 48 92 46 54Z" fill="#ff8db3"/><path d="M50 44C36 14 8 8 6 26 4 44 8 66 20 64 34 62 44 54 50 46Z" fill="#ffb3cd"/><path d="M50 44C64 14 92 8 94 26 96 44 92 66 80 64 66 62 56 54 50 46Z" fill="#ffb3cd"/><path d="M14 26C24 26 38 36 46 44 34 42 22 46 15 54" fill="#ff8db3"/><path d="M86 26C76 26 62 36 54 44 66 42 78 46 85 54" fill="#ff8db3"/><rect x="40" y="34" width="20" height="24" rx="9" fill="#ff7ba7"/><path d="M45 38C48 36 52 36 54 38" stroke="#ffe3ec" stroke-width="3" fill="none"/>`),

@@ -126,6 +126,10 @@ export interface Config {
   onRemindChange?(o: Required<ReminderOptions>): void
   onRemindTest?(next: Reminder | null): void
   allowReminder?(): Promise<boolean> | boolean
+  /** 积分和冰箱贴，默认开；false 整个关掉 */
+  magnets?: boolean
+  /** 积分变了：现在几分、这次加减多少、救下几样、解锁了哪几张 */
+  onPoints?(e: { points: number; change: number; rescued: number; unlocked: { id: string; name: string }[] }): void
   onReady?(fridge: Fridge): void
   onChange?(change: Change): void
   onHold?(item: Item | null): void
@@ -164,6 +168,10 @@ export interface Fridge {
   insets(o: { top?: number | string; bottom?: number | string; keyboard?: number | string }): void
   back(): boolean
   wake(): void
+  /** 按时处理食物攒的分 */
+  readonly points: number
+  /** 翻开冰箱贴的本子 */
+  openMagnets(): void
   destroy(): void
 }
 export function mount(element: Element, config?: Config): Fridge
